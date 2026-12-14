@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var VERSAO_APP = '2.7';
+  var VERSAO_APP = '2.7.1';
   var CHAVE = 'diario-treino-v1';
   var CHAVE_COPIA = 'diario-treino-v1-copia-antes-2.0';
   var CHAVE_VINCULO = 'diario-treino-vinculo';
@@ -475,11 +475,7 @@
       var noTreino = t.exs.find(function (x) { return x.id === ex.id; });
       if (noTreino) {
         noTreino.carga = feitas.reduce(function (a, x) { return x.carga > a ? x.carga : a; }, 0);
-        // o número de séries segue o que você fez (drops não contam): sobe sempre; desce só se o exercício foi concluído
-        var normais = feitas.filter(function (x) { return !x.d; }).length;
-        // dia com uma série a menos (prontidão) não reduz o treino cadastrado
-        var reduzido = s.prontidao && s.prontidao.menos;
-        if (normais && (normais > noTreino.series || (!reduzido && s.feitos[i] && normais < noTreino.series))) noTreino.series = normais;
+        // o número de séries do treino cadastrado é fixo: só muda no editor. Série a mais ou a menos vale só para o dia.
       }
     });
     if (!total) return;
