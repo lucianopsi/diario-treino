@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var VERSAO_APP = '2.6.1';
+  var VERSAO_APP = '2.7';
   var CHAVE = 'diario-treino-v1';
   var CHAVE_COPIA = 'diario-treino-v1-copia-antes-2.0';
   var CHAVE_VINCULO = 'diario-treino-vinculo';
@@ -314,6 +314,81 @@
     var r = refLinha(ref, linhas, j);
     return r && r.reps ? String(r.reps) : String(ex.reps);
   }
+  /* Faixa de repetições: ex.reps é o topo; ex.repsMin (opcional) é o piso. */
+  function repsTxt(ex) { return ex.repsMin && ex.repsMin < ex.reps ? ex.repsMin + '–' + ex.reps : String(ex.reps); }
+  /* Progressão dupla: só avisa que o topo da faixa foi batido em todas as séries da última vez. Não sugere carga. */
+  function topoBatido(ex, ref) {
+    if (!ex.repsMin || !ref || ref.outraAcademia) return false;
+    var ns = ref.ult.sets.filter(function (x) { return !x.d; });
+    return ns.length >= Math.max(1, ex.series - 1) && ns.every(function (x) { return x.reps >= ex.reps; });
+  }
+
+  /* ---------- prontidão do dia (nota do sono e índice de energia do relógio, digitados antes do treino) ---------- */
+  var PRONT_PADRAO = { sonoV: 60, sonoA: 45, energiaV: 70, energiaA: 55 };
+  var COR_NOME = { verde: 'verde', amarelo: 'amarelo', vermelho: 'vermelho' };
+  function limitesPront() {
+    var l = D.perfil.prontidao || {}, o = {};
+    Object.keys(PRONT_PADRAO).forEach(function (k) { var v = +l[k]; o[k] = l[k] !== undefined && l[k] !== null && l[k] !== '' && v >= 0 && v <= 100 ? v : PRONT_PADRAO[k]; });
+    if (o.sonoA > o.sonoV) o.sonoA = o.sonoV;
+    if (o.energiaA > o.energiaV) o.energiaA = o.energiaV;
+    return o;
+  }
+  function notaPront(v) { if (v === '' || v === null || v === undefined) return null; var n = Math.round(+v); return isNaN(n) ? null : Math.min(100, Math.max(0, n)); }
+  function faixaDe(v, verde, amarelo) { return v >= verde ? 'verde' : v >= amarelo ? 'amarelo' : 'vermelho'; }
+  function corPront(sono, energia) {
+    var L = limitesPront(), ord = { verde: 0, amarelo: 1, vermelho: 2 }, nomes = ['verde', 'amarelo', 'vermelho'];
+    var cs = sono === null ? null : faixaDe(sono, L.sonoV, L.sonoA), ce = energia === null ? null : faixaDe(energia, L.energiaV, L.energiaA);
+    if (!cs && !ce) return null;
+    var pior = Math.max(cs ? ord[cs] : 0, ce ? ord[ce] : 0), por = [];
+    if (pior && cs && ord[cs] === pior) por.push('o sono');
+    if (pior && ce && ord[ce] === pior) por.push('a energia');
+    return { cor: nomes[pior], cs: cs, ce: ce, por: por };
+  }
+  function faixasHtml(v, verde, amarelo) {
+    var c = v === null ? null : faixaDe(v, verde, amarelo);
+    return '<span class="fx f-verde' + (c === 'verde' ? ' on' : '') + '">verde ≥' + verde + '</span>' +
+      '<span class="fx f-amarelo' + (c === 'amarelo' ? ' on' : '') + '">amarelo ' + amarelo + '–' + (verde - 1) + '</span>' +
+      '<span class="fx f-vermelho' + (c === 'vermelho' ? ' on' : '') + '">vermelho &lt;' + amarelo + '</span>';
+  }
+  function prontResHtml(c) {
+    var r = corPront(notaPront(c.sono), notaPront(c.energia));
+    if (!r) return '<p class="small muted">Sem os números, o treino abre normal, sem cor.</p><div class="acts uma"><button type="button" class="btn primary" data-act="prontIniciar" data-arg="pular">Começar treino</button></div>';
+    var quem = r.por.length === 2 ? 'o sono e a energia puxaram' : r.por.length ? r.por[0] + ' puxou' : '';
+    var tit = '<p class="pront-cor c-' + r.cor + '"><span class="pdot" aria-hidden="true"></span><span><b>Dia ' + COR_NOME[r.cor] + '</b>' + (quem ? ': ' + quem + ' para baixo.' : '.') + '</span></p>';
+    if (r.cor === 'verde') return tit + '<p class="small">Treino completo.</p><div class="acts uma"><button type="button" class="btn primary" data-act="prontIniciar" data-arg="normal">Começar treino</button></div>';
+    if (r.cor === 'amarelo') return tit + '<p class="small">Mesma carga, uma série a menos por exercício, nenhuma série até a falha.</p>' +
+      '<div class="acts col"><button type="button" class="btn primary" data-act="prontIniciar" data-arg="menos">Começar com uma série a menos</button><button type="button" class="btn" data-act="prontIniciar" data-arg="completo">Treinar completo mesmo assim</button></div>';
+    return tit + '<p class="small">Hoje é dia de descanso ou de caminhada leve. O treino passa para amanhã.</p>' +
+      '<div class="acts col"><button type="button" class="btn primary" data-act="prontDescansar">Descansar hoje</button><button type="button" class="btn" data-act="prontIniciar" data-arg="menos">Treinar com uma série a menos</button><button type="button" class="btn ghost" data-act="prontIniciar" data-arg="completo">Treinar completo mesmo assim</button></div>';
+  }
+  function prontDialogoHtml(c) {
+    var L = limitesPront(), so = notaPront(c.sono), en = notaPront(c.energia);
+    return '<h2 id="dlg-t">Como você acordou hoje?</h2><p id="dlg-d" class="small muted">Nota do sono e índice de energia do relógio. O app calcula a cor do dia; deixe em branco se não tiver os números.</p>' +
+      '<div class="pront-campo"><label for="p-sono">Nota do sono</label><input id="p-sono" class="num" type="number" inputmode="numeric" min="0" max="100" autocomplete="off" enterkeyhint="next" data-pront="sono" value="' + esc(c.sono) + '" autofocus><div class="faixas" id="fx-sono">' + faixasHtml(so, L.sonoV, L.sonoA) + '</div></div>' +
+      '<div class="pront-campo"><label for="p-energia">Índice de energia</label><input id="p-energia" class="num" type="number" inputmode="numeric" min="0" max="100" autocomplete="off" enterkeyhint="done" data-pront="energia" value="' + esc(c.energia) + '"><div class="faixas" id="fx-energia">' + faixasHtml(en, L.energiaV, L.energiaA) + '</div></div>' +
+      '<div id="pront-res" aria-live="polite">' + prontResHtml(c) + '</div>' +
+      '<button type="button" class="link plain" data-act="fechar">Voltar</button>';
+  }
+  function atualizarPront() {
+    var c = ui.confirm; if (!c || c.tipo !== 'prontidao') return;
+    var L = limitesPront(), a = document.getElementById('fx-sono'), b = document.getElementById('fx-energia'), r = document.getElementById('pront-res');
+    if (a) a.innerHTML = faixasHtml(notaPront(c.sono), L.sonoV, L.sonoA);
+    if (b) b.innerHTML = faixasHtml(notaPront(c.energia), L.energiaV, L.energiaA);
+    if (r) r.innerHTML = prontResHtml(c);
+  }
+  function comecarSessao(t, pront) {
+    ui.toast = '';
+    D.sessao = novaSessao(t);
+    if (pront) {
+      D.sessao.prontidao = pront;
+      if (pront.menos) D.sessao.exs.forEach(function (ex, i) {
+        if (ex.series > 1) { ex.series--; D.sessao.sets[i] = D.sessao.sets[i].slice(0, ex.series); }
+      });
+    }
+    var sug = sugeridoIdx(); D.sessao.atual = sug >= 0 ? sug : null;
+    salvar(); pedirTelaLigada(); irPara('treinar');
+  }
+
   function setsTxt(sets) {
     return sets.map(function (x) { return (x.d ? '↳ ' : '') + kg(x.carga) + '×' + x.reps; }).join('  ·  ');
   }
@@ -390,6 +465,7 @@
     var reg = { id: s.id, dia: diaKey(new Date()), fim: Date.now(), treinoId: t.id, letra: t.letra, nome: t.nome, divisao: p ? p.nome : '', duracao: Math.max(1, Math.round((Date.now() - s.inicio) / 60000)), exs: [] };
     if (s.preTreino) reg.preTreino = true;
     if (s.academia) reg.academia = s.academia;
+    if (s.prontidao) reg.prontidao = s.prontidao;
     s.ordem.forEach(function (i) {
       var ex = s.exs[i];
       var feitas = (s.sets[i] || []).filter(function (x) { return x.ok; }).map(function (x) { var o = { carga: num(x.carga), reps: parseInt(x.reps, 10) || 0 }; if (x.d) o.d = true; return o; });
@@ -401,7 +477,9 @@
         noTreino.carga = feitas.reduce(function (a, x) { return x.carga > a ? x.carga : a; }, 0);
         // o número de séries segue o que você fez (drops não contam): sobe sempre; desce só se o exercício foi concluído
         var normais = feitas.filter(function (x) { return !x.d; }).length;
-        if (normais && (normais > noTreino.series || (s.feitos[i] && normais < noTreino.series))) noTreino.series = normais;
+        // dia com uma série a menos (prontidão) não reduz o treino cadastrado
+        var reduzido = s.prontidao && s.prontidao.menos;
+        if (normais && (normais > noTreino.series || (!reduzido && s.feitos[i] && normais < noTreino.series))) noTreino.series = normais;
       }
     });
     if (!total) return;
@@ -967,11 +1045,33 @@
       var t = acharTreino(id);
       if (!t || !t.exs.length) return;
       if (D.sessao) { irPara('treinar'); return; }
-      ui.toast = '';
-      D.sessao = novaSessao(t);
-      var sug = sugeridoIdx(); D.sessao.atual = sug >= 0 ? sug : null;
-      salvar(); pedirTelaLigada(); irPara('treinar');
+      if (D.perfil.prontidaoOff) { comecarSessao(t, null); return; }
+      abrirConfirm({ tipo: 'prontidao', treinoId: t.id, sono: '', energia: '' });
     },
+    prontIniciar: function (modo) {
+      var c = ui.confirm; if (!c || c.tipo !== 'prontidao') return;
+      var t = acharTreino(c.treinoId); if (!t || !t.exs.length) { fecharConfirm(false); return; }
+      var so = notaPront(c.sono), en = notaPront(c.energia), r = corPront(so, en), pront = null;
+      if (r && modo !== 'pular') {
+        pront = { cor: r.cor };
+        if (so !== null) pront.sono = so;
+        if (en !== null) pront.energia = en;
+        if (modo === 'menos') pront.menos = true;
+        // passou por cima da recomendação: completo num dia amarelo/vermelho, ou treinou num dia vermelho
+        if ((modo === 'completo' && r.cor !== 'verde') || (modo === 'menos' && r.cor === 'vermelho')) pront.ignorou = true;
+      }
+      ui.confirm = null; renderOverlay(); voltarDialogo();
+      comecarSessao(t, pront);
+    },
+    prontDescansar: function () {
+      var c = ui.confirm; if (!c) return;
+      var t = acharTreino(c.treinoId);
+      fecharConfirm(false);
+      ui.toast = 'Descanso hoje. O treino ' + (t ? t.letra : '') + ' continua como o próximo.';
+      render();
+    },
+    prontidaoOff: function () { D.perfil.prontidaoOff = !D.perfil.prontidaoOff; salvar(); render(); },
+    prontPadrao: function () { delete D.perfil.prontidao; salvar(); render(); },
     continuarRemoto: function () {
       if (!sync.liveRemoto) return;
       D.sessao = clone(sync.liveRemoto); delete D.sessao.ativo; delete D.sessao.dispositivo;
@@ -1324,6 +1424,7 @@
           ? '<div class="ref-row"><span class="muted small">Última vez · ' + ddmm(ref.ult.dia) + (ref.outraAcademia ? ' · outra academia' : !pesoLivre(ex.nome) && s.academia ? ' · ' + esc(curtaAcad(s.academia)) : '') + '</span><span class="ref-sets">' + setsTxt(ref.ult.sets) + '</span></div>' +
             (ref.outraAcademia ? '<span class="small aviso-acad">Ainda sem registro deste aparelho nesta academia: a carga acima é de outra máquina e não vira referência.</span>' : '') +
             '<div class="ref-row two"><span><span class="muted small">Recorde</span> <b>' + kg(ref.recorde) + ' kg</b></span>' + (ref.tendencia !== null ? '<span><span class="muted small">vs. anterior</span> ' + seta(ref.tendencia) + '</span>' : '') + '</div>' +
+            (topoBatido(ex, ref) ? '<span class="small topo">Da última vez você fez ' + ex.reps + ' ou mais repetições em todas as séries: hora de subir a carga.</span>' : '') +
             (ok ? '<div class="ref-row hoje"><span class="muted small">Hoje (maior carga)</span><span><b>' + kg(hojeTop) + ' kg</b> ' + seta(hojeTop - ref.ult.top) + '</span></div>' : '')
           : '<span class="muted small">Primeira vez neste exercício. Os valores de hoje viram a referência do próximo treino.</span>') + '</div>';
         var nNormal = 0;
@@ -1332,7 +1433,7 @@
           var rot = esc(ex.nome) + (x.d ? ', drop após a série ' + nNormal : ', série ' + nNormal), ph = placeholderCarga(ex, sets, j, ref), pr = placeholderReps(ex, sets, j, ref);
           return '<div class="set-grid set-row' + (x.ok ? ' ok' : '') + (x.d ? ' drop' : '') + '"><span class="set-n">' + (x.d ? (x.ok ? '↳' : '<button type="button" class="tira" aria-label="Tirar este drop" data-act="tirarLinha" data-arg="' + i + ',' + j + '">↳</button>') : nNormal) + '</span>' +
             '<input class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="' + esc(ph || 'kg') + '" aria-label="' + rot + ': carga em kg' + (ph ? ' (referência ' + esc(ph) + ')' : '') + '" value="' + esc(x.carga) + '" data-set="' + i + ',' + j + ',carga">' +
-            '<input class="num" type="number" inputmode="numeric" min="0" enterkeyhint="done" placeholder="' + esc(pr) + '" aria-label="' + rot + ': repetições (meta ' + ex.reps + (ref ? ', da última vez ' + esc(pr) : '') + ')" value="' + esc(x.reps) + '" data-set="' + i + ',' + j + ',reps">' +
+            '<input class="num" type="number" inputmode="numeric" min="0" enterkeyhint="done" placeholder="' + esc(pr) + '" aria-label="' + rot + ': repetições (meta ' + repsTxt(ex) + (ref ? ', da última vez ' + esc(pr) : '') + ')" value="' + esc(x.reps) + '" data-set="' + i + ',' + j + ',reps">' +
             '<button type="button" class="check" aria-pressed="' + x.ok + '" aria-label="' + (x.ok ? 'Desmarcar ' : 'Concluir ') + rot + '" data-act="toggleSet" data-arg="' + i + ',' + j + '">' + icon('check', 20) + '</button></div>';
         }).join('');
         corpo = '<div class="exg-corpo">' + refCard +
@@ -1345,13 +1446,14 @@
       }
       return '<section class="ex-gaveta' + (aberta ? ' aberta' : '') + (feito ? ' feito' : '') + (i === sug && !aberta ? ' sug' : '') + '" id="exg-' + i + '">' +
         '<div class="exg-cab"><button type="button" class="exg-toggle" aria-expanded="' + aberta + '" data-act="abrirEx" data-arg="' + i + '">' +
-        '<span class="st st-' + est + '" aria-hidden="true">' + icon(est, 22) + '</span><span class="mid"><b>' + esc(ex.nome) + '</b><span class="small muted">' + ex.series + ' × ' + ex.reps + (ref && !ref.outraAcademia ? ' · última ' + kg(ref.topSet.carga) + ' kg' : '') + '</span></span>' +
+        '<span class="st st-' + est + '" aria-hidden="true">' + icon(est, 22) + '</span><span class="mid"><b>' + esc(ex.nome) + '</b><span class="small muted">' + ex.series + ' × ' + repsTxt(ex) + (ref && !ref.outraAcademia ? ' · última ' + kg(ref.topSet.carga) + ' kg' : '') + (topoBatido(ex, ref) ? ' · <span class="topo-txt">subir carga</span>' : '') + '</span></span>' +
         (status ? '<span class="small st-txt">' + status + '</span>' : '') + '</button>' +
         '<div class="exg-ordem"><button type="button" class="icon-btn sm" aria-label="Mover ' + esc(ex.nome) + ' para cima" data-act="mover" data-arg="' + pos + ',-1"' + (pos === 0 ? ' disabled' : '') + '>' + icon('up', 18) + '</button>' +
         '<button type="button" class="icon-btn sm" aria-label="Mover ' + esc(ex.nome) + ' para baixo" data-act="mover" data-arg="' + pos + ',1"' + (pos === s.ordem.length - 1 ? ' disabled' : '') + '>' + icon('down', 18) + '</button></div></div>' +
         corpo + '</section>';
     }).join('');
     return '<div class="sess-head"><div class="sess-row"><button type="button" class="link plain" data-act="cancelar">Cancelar</button><span class="sess-dir"><button type="button" class="chip sm-chip pre" aria-pressed="' + !!s.preTreino + '" data-act="preTreino">' + (s.preTreino ? icon('check', 16) : '') + 'Pré-treino</button><span class="timer" id="tempo" role="timer" aria-label="Tempo de treino">' + tempoSessao() + '</span></span></div>' +
+      (s.prontidao ? '<div class="sess-row"><span class="pront-chip c-' + s.prontidao.cor + '"><span class="pdot" aria-hidden="true"></span>Dia ' + COR_NOME[s.prontidao.cor] + (s.prontidao.menos ? ' · uma série a menos' : '') + (s.prontidao.cor !== 'verde' ? ' · sem falha' : '') + '</span></div>' : '') +
       '<div class="sess-row acad-row"><label for="sess-acad" class="small muted">Academia</label><select id="sess-acad" class="input" data-change="academia">' + (s.academia ? '' : '<option value="" selected>Escolha…</option>') +
         ACADEMIAS.map(function (a) { return '<option' + (s.academia === a ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select></div>' +
       '<div class="sess-title"><div class="badge on" aria-hidden="true">' + esc(t.letra) + '</div><div class="sess-title-txt"><span class="eyebrow">Em andamento' + (sync.vinculado ? ' · na nuvem' : '') + '</span><h1>' + esc(t.nome) + '</h1></div></div>' +
@@ -1375,7 +1477,7 @@
         '<div class="ex-edit-sub"><span class="tag-g">' + esc(grupoDe(ex.nome)) + '</span><span class="ex-edit-ordem"><button type="button" class="icon-btn sm" aria-label="Subir ' + esc(ex.nome) + '" data-act="moverEx" data-arg="' + i + ',-1"' + (i === 0 ? ' disabled' : '') + '>' + icon('up', 16) + '</button><button type="button" class="icon-btn sm" aria-label="Descer ' + esc(ex.nome) + '" data-act="moverEx" data-arg="' + i + ',1"' + (i === te.exs.length - 1 ? ' disabled' : '') + '>' + icon('down', 16) + '</button></span></div>' +
         '<div class="ex-edit-grid">' +
         '<div class="field tight"><span class="mini-label" id="s' + i + '">Séries</span><div class="stepper" role="group" aria-labelledby="s' + i + '"><button type="button" aria-label="Menos uma série" data-act="step" data-arg="' + i + ',series,-1">−</button><output>' + ex.series + '</output><button type="button" aria-label="Mais uma série" data-act="step" data-arg="' + i + ',series,1">+</button></div></div>' +
-        '<div class="field tight"><span class="mini-label" id="r' + i + '">Reps</span><div class="stepper" role="group" aria-labelledby="r' + i + '"><button type="button" aria-label="Menos uma repetição" data-act="step" data-arg="' + i + ',reps,-1">−</button><output>' + ex.reps + '</output><button type="button" aria-label="Mais uma repetição" data-act="step" data-arg="' + i + ',reps,1">+</button></div></div>' +
+        '<div class="field tight"><label class="mini-label" for="r' + i + '">Reps (ex.: 8-12)</label><input id="r' + i + '" class="num" type="text" inputmode="text" autocomplete="off" placeholder="12" value="' + esc(repsTxt(ex)) + '" data-bind="exReps:' + i + '" enterkeyhint="done"></div>' +
         '<div class="field tight"><label class="mini-label" for="c' + i + '">Carga kg</label><input id="c' + i + '" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + (ex.carga ? esc(virgula(ex.carga)) : '') + '" data-bind="exCarga:' + i + '"></div>' +
         '</div></div>';
     }).join('');
@@ -1514,7 +1616,7 @@
       if (mk !== mesAtual) { mesAtual = mk; html += '<h2 class="mes-tit">' + esc(deKey(mk + '-01').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })) + '</h2>'; }
       var n = h.exs.reduce(function (a, x) { return a + x.sets.length; }, 0), vol = h.exs.reduce(function (a, x) { return a + x.sets.reduce(function (b2, y) { return b2 + y.carga * y.reps; }, 0); }, 0);
       var aberto = !!ui.abertoHist[h.id];
-      html += '<article class="sess-item"><button type="button" aria-expanded="' + aberto + '" data-act="abrirHist" data-arg="' + h.id + '"><span class="mini" aria-hidden="true">' + esc(h.letra) + '</span><span class="mid"><b>Treino ' + esc(h.letra) + ' · ' + esc(h.nome) + '</b><span class="small muted">' + h.duracao + ' min · ' + contaSeries([].concat.apply([], h.exs.map(function (x) { return x.sets; }))) + (h.academia ? ' · ' + esc(curtaAcad(h.academia)) : '') + (h.preTreino ? ' · pré-treino' : '') + '</span></span>' +
+      html += '<article class="sess-item"><button type="button" aria-expanded="' + aberto + '" data-act="abrirHist" data-arg="' + h.id + '"><span class="mini" aria-hidden="true">' + esc(h.letra) + '</span><span class="mid"><b>Treino ' + esc(h.letra) + ' · ' + esc(h.nome) + '</b><span class="small muted">' + h.duracao + ' min · ' + contaSeries([].concat.apply([], h.exs.map(function (x) { return x.sets; }))) + (h.academia ? ' · ' + esc(curtaAcad(h.academia)) : '') + (h.preTreino ? ' · pré-treino' : '') + (h.prontidao ? ' · dia ' + COR_NOME[h.prontidao.cor] : '') + '</span></span>' +
         '<span class="dt">' + esc(deKey(h.dia).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })) + '</span><span class="gaveta-seta">' + icon('chevDown', 18) + '</span></button>' +
         (aberto ? '<div class="sess-det">' + h.exs.map(function (x) { return '<div class="ex' + (ui.filtroEx && mesmoNome(x.nome, ui.filtroEx) ? ' destaque' : '') + '"><b>' + esc(x.nome) + '</b><span>' + setsTxt(x.sets) + '</span></div>'; }).join('') +
           '<div class="row-actions"><button type="button" class="btn sm" aria-pressed="' + !!h.preTreino + '" data-act="histPre" data-arg="' + h.id + '">' + (h.preTreino ? 'Tirar marca de pré-treino' : 'Marcar: usei pré-treino') + '</button></div>' +
@@ -1730,6 +1832,7 @@
       '<section class="section card flat"><h2 class="section-title" id="meta-lbl">Meta semanal</h2><div class="segmented seis" role="group" aria-labelledby="meta-lbl">' +
       [2, 3, 4, 5, 6, 7].map(function (n) { return '<button type="button" aria-pressed="' + (D.metaSemanal === n) + '" data-act="metaSemanal" data-arg="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
       '<span class="small muted">Dias de treino por semana (segunda a domingo). A sequência conta semanas seguidas com a meta cumprida; faltar num dia não quebra nada se você completar a meta até domingo.</span></section>' +
+      vAjustesPront() +
       '<section class="section card flat"><h2 class="section-title">Relógio (Samsung Health)</h2><span class="small muted">' + (D.saude.length ? plural(D.saude.length, 'dia importado', 'dias importados') + ', de ' + ddmm(saudeOrdenada()[0].dia) + ' a ' + esc(deKey(saudeOrdenada()[D.saude.length - 1].dia).toLocaleDateString('pt-BR')) + '. Importar de novo só acrescenta ou atualiza dias.' : 'Nenhum dado importado.') + ' No Samsung Health: menu › Configurações › Baixar dados pessoais; aqui, escolha o .zip ou os .csv da pasta.</span>' +
       '<div class="row-actions"><button type="button" class="btn sm" data-act="importarRelogio">' + icon('upload', 18) + 'Importar dados do relógio</button></div>' +
       '<span class="small" id="lemb-lbl">Lembrete para sincronizar e importar</span><div class="segmented quatro" role="group" aria-labelledby="lemb-lbl">' + [[7, '7 dias'], [14, '14 dias'], [30, '30 dias'], [0, 'Desligado']].map(function (o) { return '<button type="button" aria-pressed="' + (lembreteDias() === o[0]) + '" data-act="lembreteDias" data-arg="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></section>' +
@@ -1739,6 +1842,18 @@
       (sync.vinculado ? '<span class="small muted">Com a nuvem ativa, importar um backup junta os registros pelo identificador, sem apagar nada.</span>' : '<button type="button" class="link" data-act="zerar">Apagar tudo deste aparelho e recomeçar</button>') + '</section>' +
       (eventoInstalar ? '<button type="button" class="btn primary block" data-act="instalar">Instalar app no celular</button>' : '') +
       '<p class="small muted center">Diário de Treino ' + VERSAO_APP + '</p>';
+  }
+
+  function vAjustesPront() {
+    var L = limitesPront(), on = !D.perfil.prontidaoOff;
+    function campo(k, rot) { return '<div class="field tight"><label class="mini-label" for="pl-' + k + '">' + rot + '</label><input id="pl-' + k + '" class="num" type="number" inputmode="numeric" min="0" max="100" value="' + L[k] + '" data-bind="pront:' + k + '"></div>'; }
+    return '<section class="section card flat"><h2 class="section-title">Prontidão do dia</h2>' +
+      '<label class="toggle"><input type="checkbox" data-act="prontidaoOff"' + (on ? ' checked' : '') + '> Perguntar a nota do sono e o índice de energia antes de cada treino</label>' +
+      (on ? '<span class="small muted">A cor do dia segue o pior dos dois números. Verde: treino completo. Amarelo: uma série a menos e sem falha. Vermelho: descanso.</span>' +
+        '<span class="small">Sono</span><div class="pront-lim">' + campo('sonoV', 'Verde ≥') + campo('sonoA', 'Amarelo ≥') + '</div>' +
+        '<span class="small">Energia</span><div class="pront-lim">' + campo('energiaV', 'Verde ≥') + campo('energiaA', 'Amarelo ≥') + '</div>' +
+        '<span class="small muted">Abaixo do amarelo, o dia fica vermelho.</span><button type="button" class="link" data-act="prontPadrao">Voltar aos limites padrão (sono 60/45, energia 70/55)</button>' : '') +
+      '</section>';
   }
 
   function vNav() {
@@ -1752,7 +1867,8 @@
     if (!c) { $overlay.innerHTML = ''; document.body.classList.remove('com-dialogo'); return; }
     document.body.classList.add('com-dialogo');
     var corpo;
-    if (c.tipo === 'exSessao') {
+    if (c.tipo === 'prontidao') corpo = prontDialogoHtml(c);
+    else if (c.tipo === 'exSessao') {
       var tS = acharTreino(D.sessao.treinoId), exT = c.modo === 'trocar' ? D.sessao.exs[c.idx] : null;
       corpo = '<h2 id="dlg-t">' + (c.modo === 'add' ? 'Adicionar exercício' : 'Trocar ' + esc(exT.nome)) + '</h2>' +
         '<p id="dlg-d">' + (c.modo === 'add' ? 'Entra no fim da lista de hoje.' : 'O substituto fica no mesmo lugar, com as mesmas séries e repetições.' + (seriesOk(c.idx) ? ' As séries já marcadas deste exercício serão descartadas.' : '')) + '</p>' +
@@ -1863,6 +1979,8 @@
   document.addEventListener('input', function (e) {
     var el = e.target, v = el.value;
     if (el.id === 'busca-ex') { ui.busca = v; aplicarBusca(); return; }
+    var pk = el.getAttribute('data-pront');
+    if (pk && ui.confirm && ui.confirm.tipo === 'prontidao') { ui.confirm[pk] = v; atualizarPront(); return; }
     var set = el.getAttribute('data-set');
     if (set && D.sessao) { var a = set.split(','); D.sessao.sets[+a[0]][+a[1]][a[2]] = v; salvar(); return; }
     var bind = el.getAttribute('data-bind');
@@ -1873,6 +1991,17 @@
     else if (parts[0] === 'exNome') treinoEd().exs[+parts[1]].nome = v;
     else if (parts[0] === 'exCarga') treinoEd().exs[+parts[1]].carga = v === '' ? 0 : num(v);
     else if (parts[0] === 'altura') { D.perfil.altura = v === '' ? null : num(v); salvar(); return; }
+    else if (parts[0] === 'pront') {
+      if (!D.perfil.prontidao) D.perfil.prontidao = {};
+      if (v === '') delete D.perfil.prontidao[parts[1]]; else D.perfil.prontidao[parts[1]] = Math.min(100, Math.max(0, Math.round(num(v))));
+      salvar(); return;
+    }
+    else if (parts[0] === 'exReps') {
+      var m = v.match(/^\s*(\d{1,2})\s*(?:(?:-|–|a|até|\/)\s*(\d{1,2}))?\s*$/i);
+      if (!m || +m[1] < 1) return; // ainda digitando ("8-"): espera
+      var exr = treinoEd().exs[+parts[1]], a1 = +m[1], b1 = m[2] ? +m[2] : null;
+      if (b1 && b1 > a1) { exr.repsMin = a1; exr.reps = b1; } else { exr.reps = b1 || a1; delete exr.repsMin; }
+    }
     marcarEdicao(); salvar();
   });
   document.addEventListener('focusout', function () { setTimeout(function () { if (renderPendente) renderSeguro(); }, 0); });

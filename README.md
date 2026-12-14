@@ -15,6 +15,18 @@ App (PWA) para montar divisões de treino (ABC, ABCDE…), registrar séries e c
 3. Na tela do exercício aparecem só as séries dele e a referência do histórico: última vez, recorde e se a carga subiu ou caiu. Campos vazios usam o valor em cinza ao marcar a série.
 4. **Concluir exercício** volta para a lista com o próximo sugerido. **Finalizar** salva o treino.
 
+## Prontidão do dia e faixa de repetições
+
+Ao tocar em "Começar treino", o app pede a nota do sono e o índice de energia do relógio (os dois de 0 a 100, lidos no Samsung Health). Ele calcula a cor do dia pelo pior dos dois números e mostra as faixas embaixo de cada campo:
+
+- Verde (sono 60 ou mais e energia 70 ou mais): treino completo.
+- Amarelo (sono 45–59 ou energia 55–69): a sessão abre com uma série a menos por exercício e sem falha. O treino cadastrado não é reduzido por causa disso.
+- Vermelho (sono abaixo de 45 ou energia abaixo de 55): a sugestão é descansar. Dá para treinar mesmo assim, e o app registra que a recomendação foi ignorada.
+
+Os campos são opcionais. Os limites ficam em Ajustes › Prontidão do dia, onde também dá para desligar a pergunta. Sono, energia e cor ficam salvos junto com o treino.
+
+No editor, o campo de repetições aceita faixa (por exemplo `8-12`). Quando você bate o topo da faixa em todas as séries, o treino seguinte avisa que é hora de subir a carga. O app não sugere quanto subir.
+
 ## Onde ficam os dados
 - Sempre há uma cópia no aparelho (`localStorage`, chave `diario-treino-v1`). A versão 2.0 só acrescenta campos; uma cópia intacta da 1.x fica em `diario-treino-v1-copia-antes-2.0`.
 - Com **Ajustes › Entrar com Google**, tudo é sincronizado no Firestore em `apps/treino/users/{uid}/…`:
