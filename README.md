@@ -27,6 +27,12 @@ Os campos são opcionais. Os limites ficam em Ajustes › Prontidão do dia, ond
 
 No editor, o campo de repetições aceita faixa (por exemplo `8-12`). Quando você bate o topo da faixa em todas as séries, o treino seguinte avisa que é hora de subir a carga. O app não sugere quanto subir.
 
+## Meta, semana cheia e cárdio
+
+- A meta semanal (Ajustes) conta dias de musculação de segunda a domingo e define a sequência e as medalhas. Uma semana com um treino a mais que a meta é uma **semana cheia**, contada à parte em Início › Treinos da semana e em Medalhas.
+- **Cárdio** se registra em Início › Cárdio (hoje ou ontem: atividade, minutos, distância opcional e intensidade) ou, durante o treino, em "Adicionar cárdio pós-treino". Num dia vermelho, "Descansar e registrar uma caminhada" abre o mesmo registro.
+- O cárdio fica no Histórico e no total de minutos da semana, mas não conta na meta de musculação nem entra em rodízio, cargas ou relatórios. Na nuvem ele fica junto dos treinos (`sessions`, com `tipo: "cardio"`).
+
 ## Onde ficam os dados
 - Sempre há uma cópia no aparelho (`localStorage`, chave `diario-treino-v1`). A versão 2.0 só acrescenta campos; uma cópia intacta da 1.x fica em `diario-treino-v1-copia-antes-2.0`.
 - Com **Ajustes › Entrar com Google**, tudo é sincronizado no Firestore em `apps/treino/users/{uid}/…`:

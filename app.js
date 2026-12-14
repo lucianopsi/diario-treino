@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var VERSAO_APP = '2.7.1';
+  var VERSAO_APP = '2.8';
   var CHAVE = 'diario-treino-v1';
   var CHAVE_COPIA = 'diario-treino-v1-copia-antes-2.0';
   var CHAVE_VINCULO = 'diario-treino-vinculo';
@@ -130,7 +130,8 @@
       download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
       upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
       share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
-      edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>'
+      edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+      pulso: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>'
     }[nome];
     return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
   }
@@ -221,7 +222,10 @@
     var t = h.id && h.id.length > 7 ? parseInt(h.id.slice(1, -5), 36) : 0;
     return isFinite(t) ? t : 0;
   }
-  function vivos() { return D.historico.filter(function (h) { return !h.apagado; }).sort(function (a, b) { return a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : momento(a) - momento(b); }); }
+  /* Cárdio fica na mesma coleção dos treinos (tipo "cardio"), mas não entra em rodízio, cargas, sequência nem relatórios de musculação. */
+  function cardios() { return D.historico.filter(function (h) { return h.tipo === 'cardio' && !h.apagado; }).sort(function (a, b) { return a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : (a.fim || 0) - (b.fim || 0); }); }
+  function cardioTxt(c) { return esc(c.atividade) + ' · ' + c.min + ' min' + (c.km ? ' · ' + virgula(c.km) + ' km' : '') + (c.intensidade ? ' · ' + esc(c.intensidade) : ''); }
+  function vivos() { return D.historico.filter(function (h) { return !h.apagado && h.tipo !== 'cardio'; }).sort(function (a, b) { return a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : momento(a) - momento(b); }); }
   function pesagensVivas() { return D.pesagens.filter(function (p) { return !p.apagado; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; }); }
   function acharTreinoEm(progs, id) {
     for (var i = 0; i < progs.length; i++) for (var j = 0; j < progs[i].treinos.length; j++) if (progs[i].treinos[j].id === id) return progs[i].treinos[j];
@@ -359,7 +363,7 @@
     if (r.cor === 'amarelo') return tit + '<p class="small">Mesma carga, uma série a menos por exercício, nenhuma série até a falha.</p>' +
       '<div class="acts col"><button type="button" class="btn primary" data-act="prontIniciar" data-arg="menos">Começar com uma série a menos</button><button type="button" class="btn" data-act="prontIniciar" data-arg="completo">Treinar completo mesmo assim</button></div>';
     return tit + '<p class="small">Hoje é dia de descanso ou de caminhada leve. O treino passa para amanhã.</p>' +
-      '<div class="acts col"><button type="button" class="btn primary" data-act="prontDescansar">Descansar hoje</button><button type="button" class="btn" data-act="prontIniciar" data-arg="menos">Treinar com uma série a menos</button><button type="button" class="btn ghost" data-act="prontIniciar" data-arg="completo">Treinar completo mesmo assim</button></div>';
+      '<div class="acts col"><button type="button" class="btn primary" data-act="prontDescansar">Descansar hoje</button><button type="button" class="btn" data-act="prontCaminhada">Descansar e registrar uma caminhada</button><button type="button" class="btn" data-act="prontIniciar" data-arg="menos">Treinar com uma série a menos</button><button type="button" class="btn ghost" data-act="prontIniciar" data-arg="completo">Treinar completo mesmo assim</button></div>';
   }
   function prontDialogoHtml(c) {
     var L = limitesPront(), so = notaPront(c.sono), en = notaPront(c.energia);
@@ -376,6 +380,32 @@
     if (b) b.innerHTML = faixasHtml(notaPront(c.energia), L.energiaV, L.energiaA);
     if (r) r.innerHTML = prontResHtml(c);
   }
+  var CARDIO_ATIV = ['Caminhada', 'Esteira', 'Bicicleta', 'Elíptico', 'Escada', 'Corrida', 'Outro'];
+  var CARDIO_INT = ['leve', 'moderado', 'intenso'];
+  function novoCardio(c, dia, sessaoId) {
+    var r = { id: uid('c'), tipo: 'cardio', dia: dia, fim: Date.now(), atividade: c.atividade || 'Caminhada', min: Math.round(+c.min), intensidade: c.intensidade || 'leve',
+      // campos neutros para versões antigas do app não quebrarem se lerem este registro
+      letra: '', nome: 'Cárdio', exs: [], duracao: Math.round(+c.min) };
+    var km = num(c.km); if (km > 0) r.km = km;
+    if (sessaoId) { r.sessaoId = sessaoId; r.posTreino = true; }
+    return r;
+  }
+  function abrirCardio(modo, base) {
+    var b = base || {};
+    abrirConfirm({ tipo: 'cardio', modo: modo, atividade: b.atividade || 'Caminhada', min: b.min ? String(b.min) : '', km: b.km ? virgula(b.km) : '', intensidade: b.intensidade || 'leve', quando: 'hoje' });
+  }
+  function cardioDialogoHtml(c) {
+    function chips(lista, campo, atual) { return '<div class="chips" role="group">' + lista.map(function (x) { return '<button type="button" class="chip sm-chip" aria-pressed="' + (x === atual) + '" data-act="cardioCampo" data-arg="' + campo + ':' + x + '">' + esc(x) + '</button>'; }).join('') + '</div>'; }
+    return '<h2 id="dlg-t">' + (c.modo === 'sessao' ? 'Cárdio pós-treino' : 'Registrar cárdio') + '</h2>' +
+      '<p id="dlg-d" class="small muted">' + (c.modo === 'sessao' ? 'Entra junto com o treino de hoje quando você concluir a sessão.' : 'Caminhada ou cárdio fora do treino. Não conta na meta de musculação; aparece no total de cárdio da semana.') + '</p>' +
+      (c.modo === 'avulso' ? '<span class="small">Quando</span>' + chips(['hoje', 'ontem'], 'quando', c.quando) : '') +
+      '<span class="small">Atividade</span>' + chips(CARDIO_ATIV, 'atividade', c.atividade) +
+      '<div class="pront-lim"><div class="field tight"><label class="mini-label" for="cd-min">Minutos</label><input id="cd-min" class="num" type="number" inputmode="numeric" min="1" max="600" autocomplete="off" data-cardio="min" value="' + esc(c.min) + '"' + (c.min ? '' : ' autofocus') + '></div>' +
+      '<div class="field tight"><label class="mini-label" for="cd-km">Distância km (opcional)</label><input id="cd-km" class="num" type="text" inputmode="decimal" autocomplete="off" data-cardio="km" value="' + esc(c.km) + '"></div></div>' +
+      '<span class="small">Intensidade</span>' + chips(CARDIO_INT, 'intensidade', c.intensidade) +
+      '<div class="acts"><button type="button" class="btn" data-act="fechar">Cancelar</button><button type="button" class="btn primary" data-act="cardioSalvar">Salvar</button></div>';
+  }
+
   function comecarSessao(t, pront) {
     ui.toast = '';
     D.sessao = novaSessao(t);
@@ -416,16 +446,19 @@
         okSemana[kw] = ok; run = ok ? run + 1 : 0; if (run > melhor) melhor = run;
       }
     }
-    var nAtual = porSemana[kAtual] || 0, batida = nAtual >= meta;
+    var cheiaN = meta + 1, cheias = 0;
+    Object.keys(porSemana).forEach(function (k) { if (cheiaN <= 7 && porSemana[k] >= cheiaN) cheias++; });
+    var nAtual = porSemana[kAtual] || 0, batida = nAtual >= meta, cheia = cheiaN <= 7 && nAtual >= cheiaN;
     okSemana[kAtual] = batida;
     var atual = run + (batida ? 1 : 0); if (atual > melhor) melhor = atual;
     var dow = (hoje.getDay() + 6) % 7, hojeFeito = !!feitos[diaKey(hoje)];
     var diasLivres = 7 - dow - (hojeFeito ? 1 : 0), faltam = Math.max(0, meta - nAtual);
     var status;
-    if (batida) status = 'Meta da semana batida (' + nAtual + ' de ' + meta + ').';
+    if (cheia) status = 'Semana cheia: ' + nAtual + ' treinos (meta ' + meta + ').';
+    else if (batida) status = 'Meta da semana batida (' + nAtual + ' de ' + meta + ').' + (cheiaN <= 7 && diasLivres > 0 ? ' Mais um treino e a semana fica cheia.' : '');
     else if (faltam <= diasLivres) status = 'Esta semana: ' + nAtual + ' de ' + meta + '. Faltam ' + plural(faltam, 'treino', 'treinos') + ' em ' + plural(diasLivres, 'dia', 'dias') + '.';
     else status = 'Esta semana: ' + nAtual + ' de ' + meta + '. Não dá mais para bater a meta; a sequência recomeça na próxima semana.';
-    return { atual: atual, melhor: melhor, meta: meta, nSemana: nAtual, batida: batida, status: status, feitos: feitos, okSemana: okSemana,
+    return { atual: atual, melhor: melhor, meta: meta, nSemana: nAtual, batida: batida, cheia: cheia, cheiaN: cheiaN, cheias: cheias, status: status, feitos: feitos, okSemana: okSemana,
       Y: hoje.getFullYear(), M: hoje.getMonth(), D: hoje.getDate() };
   }
 
@@ -466,6 +499,7 @@
     if (s.preTreino) reg.preTreino = true;
     if (s.academia) reg.academia = s.academia;
     if (s.prontidao) reg.prontidao = s.prontidao;
+    var cardioPos = s.cardio && s.cardio.min ? novoCardio(s.cardio, diaKey(new Date()), reg.id) : null;
     s.ordem.forEach(function (i) {
       var ex = s.exs[i];
       var feitas = (s.sets[i] || []).filter(function (x) { return x.ok; }).map(function (x) { var o = { carga: num(x.carga), reps: parseInt(x.reps, 10) || 0 }; if (x.d) o.d = true; return o; });
@@ -483,13 +517,15 @@
     var antes = sequencia();
     var ix = D.historico.findIndex(function (h) { return h.id === reg.id; });
     if (ix >= 0) D.historico[ix] = reg; else D.historico.push(reg); // mesmo id: nunca duplica
+    if (cardioPos && !D.historico.some(function (h) { return h.tipo === 'cardio' && h.sessaoId === reg.id && !h.apagado; })) D.historico.push(cardioPos);
     var depois = sequencia();
     var novas = MEDALHAS.filter(function (m) { return antes.melhor < m.n && depois.melhor >= m.n; });
     D.sessao = null;
     salvar();
     liberarTela();
-    var msg = 'Treino ' + t.letra + ' salvo · ' + plural(total, 'série', 'séries') + ' · semana: ' + depois.nSemana + ' de ' + depois.meta + '.';
+    var msg = 'Treino ' + t.letra + ' salvo · ' + plural(total, 'série', 'séries') + (cardioPos ? ' + cárdio ' + cardioPos.min + ' min' : '') + ' · semana: ' + depois.nSemana + ' de ' + depois.meta + '.';
     if (depois.batida && !antes.batida) msg += ' Meta da semana batida: ' + plural(depois.atual, 'semana seguida', 'semanas seguidas') + '.';
+    if (depois.cheia && !antes.cheia) msg += ' Semana cheia!';
     if (novas.length) msg += ' Medalha "' + novas[novas.length - 1].nome + '" conquistada!';
     mostrarToast(msg);
     irPara('inicio', false);
@@ -602,7 +638,7 @@
         agendarEnvio();
       },
       sessions: function (docs) {
-        sync.contagemNuvem = docs.filter(function (d) { return !d.apagado; }).length;
+        sync.contagemNuvem = docs.filter(function (d) { return !d.apagado && d.tipo !== 'cardio'; }).length;
         if (mesclar(D.historico, docs, sync.ultimo.s)) { gravarLocal(); renderSeguro(); }
         agendarEnvio();
       },
@@ -680,7 +716,7 @@
     sync.verificando = true; render();
     window.Nuvem.lerTudo(u.uid).then(function (r) {
       sync.verificando = false;
-      var remotoVivos = r.sessions.filter(function (s) { return !s.apagado; });
+      var remotoVivos = r.sessions.filter(function (s) { return !s.apagado && s.tipo !== 'cardio'; });
       var remotoVazio = !r.config && !r.sessions.length && !r.weights.length;
       var locais = vivos(), localTem = locais.length > 0 || pesagensVivas().length > 0 || !!D.editado;
       var mesmos = locais.length === remotoVivos.length && locais.every(function (h) { return remotoVivos.some(function (x) { return x.id === h.id; }); });
@@ -1066,6 +1102,29 @@
       ui.toast = 'Descanso hoje. O treino ' + (t ? t.letra : '') + ' continua como o próximo.';
       render();
     },
+    prontCaminhada: function () { ui.confirm = null; renderOverlay(); abrirCardio('avulso', { atividade: 'Caminhada', intensidade: 'leve' }); },
+    cardioNovo: function () { abrirCardio('avulso'); },
+    cardioSessao: function () { if (D.sessao) abrirCardio('sessao', D.sessao.cardio); },
+    cardioTirar: function () { if (!D.sessao) return; delete D.sessao.cardio; salvar(); render(); },
+    cardioCampo: function (arg) {
+      var c = ui.confirm; if (!c || c.tipo !== 'cardio') return;
+      var i = arg.indexOf(':'); c[arg.slice(0, i)] = arg.slice(i + 1); renderOverlay();
+    },
+    cardioSalvar: function () {
+      var c = ui.confirm; if (!c || c.tipo !== 'cardio') return;
+      var min = Math.round(+c.min);
+      if (!(min >= 1 && min <= 600)) { var f = document.getElementById('cd-min'); if (f) { f.focus(); f.setAttribute('aria-invalid', 'true'); } return; }
+      var dados = { atividade: c.atividade, min: min, km: c.km, intensidade: c.intensidade };
+      if (c.modo === 'sessao') {
+        if (D.sessao) { var km = num(c.km); D.sessao.cardio = { atividade: c.atividade, min: min, intensidade: c.intensidade }; if (km > 0) D.sessao.cardio.km = km; }
+        fecharConfirm(false); salvar(); render(); return;
+      }
+      var dia = c.quando === 'ontem' ? diaKey(addDias(new Date(), -1)) : diaKey(new Date());
+      D.historico.push(novoCardio(dados, dia, null));
+      fecharConfirm(false);
+      ui.toast = 'Cárdio registrado: ' + c.atividade + ', ' + min + ' min.';
+      salvar(); render();
+    },
     prontidaoOff: function () { D.perfil.prontidaoOff = !D.perfil.prontidaoOff; salvar(); render(); },
     prontPadrao: function () { delete D.perfil.prontidao; salvar(); render(); },
     continuarRemoto: function () {
@@ -1322,17 +1381,22 @@
     var remoto = sync.liveRemoto && !emSessao ? (function () { var t = acharTreino(sync.liveRemoto.treinoId); return '<section class="notice"><strong>Treino ' + esc(t ? t.letra + ' · ' + t.nome : '') + ' em andamento em outro aparelho</strong><span class="small muted">Iniciado às ' + new Date(sync.liveRemoto.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '. Você pode continuar daqui, com as séries já marcadas.</span><button type="button" class="btn sm primary" data-act="continuarRemoto">Continuar aqui</button></section>'; })() : '';
 
     var atalhos = '<nav class="atalhos" aria-label="Atalhos">' +
-      atalho('trocarTreino', '', 'swap', 'Trocar treino') + atalho('ir', 'historico', 'cal', 'Histórico') + atalho('verMedalhas', '', 'medal', 'Medalhas') + atalho('compartilhar', '', 'share', 'Backup') + '</nav>';
+      atalho('trocarTreino', '', 'swap', 'Trocar treino') + atalho('ir', 'historico', 'cal', 'Histórico') + atalho('cardioNovo', '', 'pulso', 'Cárdio') + atalho('verMedalhas', '', 'medal', 'Medalhas') + atalho('compartilhar', '', 'share', 'Backup') + '</nav>';
 
     // treinos da semana (segunda a domingo)
     var hj = new Date(), dow = (hj.getDay() + 6) % 7, seg = addDias(hj, -dow), dias = [];
     var porDia = {}; vivos().forEach(function (h) { (porDia[h.dia] = porDia[h.dia] || []).push(h); });
+    var cardDia = {}; cardios().forEach(function (c) { (cardDia[c.dia] = cardDia[c.dia] || []).push(c); });
     for (var i = 0; i < 7; i++) {
       var dt = addDias(seg, i), k = diaKey(dt), hs = porDia[k] || [];
-      dias.push('<li class="semana-dia' + (k === diaKey(hj) ? ' hoje' : '') + (hs.length ? ' feito' : '') + '"><span class="sd-nome">' + ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i] + '</span><span class="sd-letra">' + (hs.length ? hs.map(function (h) { return esc(h.letra); }).join('·') : '–') + '</span></li>');
+      var cs = cardDia[k] || [];
+      dias.push('<li class="semana-dia' + (k === diaKey(hj) ? ' hoje' : '') + (hs.length ? ' feito' : '') + (cs.length && !hs.length ? ' so-cardio' : '') + '"><span class="sd-nome">' + ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i] + '</span><span class="sd-letra">' + (hs.length ? hs.map(function (h) { return esc(h.letra); }).join('·') : cs.length ? icon('pulso', 18) : '–') + '</span>' + (cs.length && hs.length ? '<span class="sd-cardio" aria-label="com cárdio">' + icon('pulso', 12) + '</span>' : '') + '</li>');
     }
     var nSemana = Object.keys(porDia).filter(function (k) { return deKey(k) >= seg; }).length;
-    var gSemana = gaveta('semana', 'Treinos da semana', nSemana + ' de ' + (D.metaSemanal || 5), '<ul class="semana" aria-label="Dias desta semana">' + dias.join('') + '</ul>');
+    var cardSem = cardios().filter(function (c) { return deKey(c.dia) >= seg; }), minSem = cardSem.reduce(function (a, c) { return a + c.min; }, 0);
+    var gSemana = gaveta('semana', 'Treinos da semana', nSemana + ' de ' + (D.metaSemanal || 5) + (seq.cheia ? ' · cheia' : ''),
+      '<ul class="semana" aria-label="Dias desta semana">' + dias.join('') + '</ul>' +
+      '<p class="small muted pad-sm">' + (seq.cheiaN <= 7 ? 'Meta: ' + seq.meta + ' treinos. Semana cheia: ' + seq.cheiaN + ' ou mais. ' : '') + 'Cárdio na semana: ' + (minSem ? minSem + ' min em ' + plural(cardSem.length, 'sessão', 'sessões') : 'nenhum registro') + '.</p>');
 
     var linhasCarga = prox.exs.map(function (ex) {
       var r = refEx(ex.nome, D.perfil.academia);
@@ -1353,6 +1417,9 @@
     return '<button type="button" class="atalho" data-act="' + act + '" data-arg="' + arg + '"><span class="atalho-ic">' + icon(ic, 22) + '</span><span>' + rot + '</span></button>';
   }
   function medalhasHtml(seq) {
+    return medalhasHtml0(seq) + (seq.cheiaN <= 7 ? '<p class="small muted">Semanas cheias (' + seq.cheiaN + ' ou mais treinos): <b>' + seq.cheias + '</b> no total.</p>' : '');
+  }
+  function medalhasHtml0(seq) {
     var m = MEDALHAS.map(function (md) {
       var on = seq.melhor >= md.n;
       return '<div class="medal' + (on ? ' on' : '') + '" role="listitem" aria-label="' + md.nome + ': ' + plural(md.n, 'semana seguida', 'semanas seguidas') + ', ' + (on ? 'conquistada' : 'bloqueada') + '"><div class="disc" aria-hidden="true">' + md.n + '</div><span class="nm" aria-hidden="true">' + md.nome + '</span></div>';
@@ -1455,7 +1522,9 @@
       '<div class="sess-title"><div class="badge on" aria-hidden="true">' + esc(t.letra) + '</div><div class="sess-title-txt"><span class="eyebrow">Em andamento' + (sync.vinculado ? ' · na nuvem' : '') + '</span><h1>' + esc(t.nome) + '</h1></div></div>' +
       '<div class="sess-row"><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + exs.length + '" aria-valuenow="' + feitos + '" aria-label="Exercícios concluídos"><span style="width:' + pct + '%"></span></div><span class="small soft nowrap">' + feitos + ' de ' + exs.length + ' exercícios</span></div></div>' +
       '<div class="sess-list">' + aviso + '<p class="small muted">Toque num exercício para abrir. Use as setas para mudar a ordem; dá para trocar, remover ou adicionar exercícios só para hoje.</p>' + itens +
-      '<button type="button" class="btn outline block" data-act="sessAdicionar">' + icon('plus', 18) + 'Adicionar exercício</button></div>' +
+      '<button type="button" class="btn outline block" data-act="sessAdicionar">' + icon('plus', 18) + 'Adicionar exercício</button>' +
+      (s.cardio ? '<div class="card flat cardio-card"><span class="small muted">Cárdio pós-treino</span><b>' + cardioTxt(s.cardio) + '</b><div class="row-actions"><button type="button" class="btn sm" data-act="cardioSessao">' + icon('edit', 16) + 'Editar</button><button type="button" class="btn sm ghost" data-act="cardioTirar">' + icon('trash', 16) + 'Tirar</button></div></div>'
+        : '<button type="button" class="btn block" data-act="cardioSessao">' + icon('pulso', 18) + 'Adicionar cárdio pós-treino</button>') + '</div>' +
       '<div class="sess-foot"><div class="sess-foot-inner">' + (okTot ? '' : '<span class="hint">Registre ao menos uma série para salvar.</span>') +
       '<button type="button" class="btn primary block xl" data-act="finalizar"' + (okTot ? '' : ' disabled') + '>' + icon('check', 18) + 'Concluir sessão</button></div></div>';
   }
@@ -1603,6 +1672,9 @@
     var nomes = nomesComHistorico().sort();
     if (ui.filtroEx && nomes.indexOf(ui.filtroEx) < 0) ui.filtroEx = '';
     var lista = todos.filter(function (h) { return (!ui.filtroLetra || h.letra === ui.filtroLetra) && (!ui.filtroEx || h.exs.some(function (x) { return mesmoNome(x.nome, ui.filtroEx); })); });
+    var cardPorSessao = {}, avulsos = [];
+    cardios().forEach(function (c) { if (c.sessaoId) cardPorSessao[c.sessaoId] = c; else avulsos.push(c); });
+    if (!ui.filtroLetra && !ui.filtroEx) lista = lista.concat(avulsos).sort(function (a, b) { return a.dia > b.dia ? -1 : a.dia < b.dia ? 1 : (b.fim || 0) - (a.fim || 0); });
     var filtros = '<div class="filtros"><div class="chips" role="group" aria-label="Filtrar por treino"><button type="button" class="chip sm-chip" aria-pressed="' + !ui.filtroLetra + '" data-act="filtroLetra" data-arg="">Todos</button>' +
       letras.map(function (l) { return '<button type="button" class="chip sm-chip" aria-pressed="' + (ui.filtroLetra === l) + '" data-act="filtroLetra" data-arg="' + esc(l) + '">' + esc(l) + '</button>'; }).join('') + '</div>' +
       '<div class="field"><label for="f-ex" class="sr-only">Filtrar por exercício</label><select id="f-ex" class="input" data-change="filtroEx"><option value="">Todos os exercícios</option>' + nomes.map(function (n) { return '<option' + (n === ui.filtroEx ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div></div>';
@@ -1610,11 +1682,19 @@
     lista.forEach(function (h) {
       var mk = h.dia.slice(0, 7);
       if (mk !== mesAtual) { mesAtual = mk; html += '<h2 class="mes-tit">' + esc(deKey(mk + '-01').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })) + '</h2>'; }
+      if (h.tipo === 'cardio') {
+        var ab = !!ui.abertoHist[h.id];
+        html += '<article class="sess-item cardio"><button type="button" aria-expanded="' + ab + '" data-act="abrirHist" data-arg="' + h.id + '"><span class="mini" aria-hidden="true">' + icon('pulso', 18) + '</span><span class="mid"><b>Cárdio · ' + esc(h.atividade) + '</b><span class="small muted">' + cardioTxt(h).split(' · ').slice(1).join(' · ') + '</span></span>' +
+          '<span class="dt">' + esc(deKey(h.dia).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })) + '</span><span class="gaveta-seta">' + icon('chevDown', 18) + '</span></button>' +
+          (ab ? '<div class="sess-det"><button type="button" class="link" data-act="excluirHist" data-arg="' + h.id + '">Excluir este registro</button></div>' : '') + '</article>';
+        return;
+      }
+      var cpos = cardPorSessao[h.id];
       var n = h.exs.reduce(function (a, x) { return a + x.sets.length; }, 0), vol = h.exs.reduce(function (a, x) { return a + x.sets.reduce(function (b2, y) { return b2 + y.carga * y.reps; }, 0); }, 0);
       var aberto = !!ui.abertoHist[h.id];
-      html += '<article class="sess-item"><button type="button" aria-expanded="' + aberto + '" data-act="abrirHist" data-arg="' + h.id + '"><span class="mini" aria-hidden="true">' + esc(h.letra) + '</span><span class="mid"><b>Treino ' + esc(h.letra) + ' · ' + esc(h.nome) + '</b><span class="small muted">' + h.duracao + ' min · ' + contaSeries([].concat.apply([], h.exs.map(function (x) { return x.sets; }))) + (h.academia ? ' · ' + esc(curtaAcad(h.academia)) : '') + (h.preTreino ? ' · pré-treino' : '') + (h.prontidao ? ' · dia ' + COR_NOME[h.prontidao.cor] : '') + '</span></span>' +
+      html += '<article class="sess-item"><button type="button" aria-expanded="' + aberto + '" data-act="abrirHist" data-arg="' + h.id + '"><span class="mini" aria-hidden="true">' + esc(h.letra) + '</span><span class="mid"><b>Treino ' + esc(h.letra) + ' · ' + esc(h.nome) + '</b><span class="small muted">' + h.duracao + ' min · ' + contaSeries([].concat.apply([], h.exs.map(function (x) { return x.sets; }))) + (h.academia ? ' · ' + esc(curtaAcad(h.academia)) : '') + (h.preTreino ? ' · pré-treino' : '') + (h.prontidao ? ' · dia ' + COR_NOME[h.prontidao.cor] : '') + (cpos ? ' · + cárdio ' + cpos.min + ' min' : '') + '</span></span>' +
         '<span class="dt">' + esc(deKey(h.dia).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })) + '</span><span class="gaveta-seta">' + icon('chevDown', 18) + '</span></button>' +
-        (aberto ? '<div class="sess-det">' + h.exs.map(function (x) { return '<div class="ex' + (ui.filtroEx && mesmoNome(x.nome, ui.filtroEx) ? ' destaque' : '') + '"><b>' + esc(x.nome) + '</b><span>' + setsTxt(x.sets) + '</span></div>'; }).join('') +
+        (aberto ? '<div class="sess-det">' + (cpos ? '<div class="ex"><b>Cárdio pós-treino</b><span>' + cardioTxt(cpos) + '</span></div>' : '') + h.exs.map(function (x) { return '<div class="ex' + (ui.filtroEx && mesmoNome(x.nome, ui.filtroEx) ? ' destaque' : '') + '"><b>' + esc(x.nome) + '</b><span>' + setsTxt(x.sets) + '</span></div>'; }).join('') +
           '<div class="row-actions"><button type="button" class="btn sm" aria-pressed="' + !!h.preTreino + '" data-act="histPre" data-arg="' + h.id + '">' + (h.preTreino ? 'Tirar marca de pré-treino' : 'Marcar: usei pré-treino') + '</button></div>' +
           '<button type="button" class="link" data-act="excluirHist" data-arg="' + h.id + '">Excluir este registro</button></div>' : '') + '</article>';
     });
@@ -1864,6 +1944,7 @@
     document.body.classList.add('com-dialogo');
     var corpo;
     if (c.tipo === 'prontidao') corpo = prontDialogoHtml(c);
+    else if (c.tipo === 'cardio') corpo = cardioDialogoHtml(c);
     else if (c.tipo === 'exSessao') {
       var tS = acharTreino(D.sessao.treinoId), exT = c.modo === 'trocar' ? D.sessao.exs[c.idx] : null;
       corpo = '<h2 id="dlg-t">' + (c.modo === 'add' ? 'Adicionar exercício' : 'Trocar ' + esc(exT.nome)) + '</h2>' +
@@ -1975,6 +2056,8 @@
   document.addEventListener('input', function (e) {
     var el = e.target, v = el.value;
     if (el.id === 'busca-ex') { ui.busca = v; aplicarBusca(); return; }
+    var ck = el.getAttribute('data-cardio');
+    if (ck && ui.confirm && ui.confirm.tipo === 'cardio') { ui.confirm[ck] = v; el.removeAttribute('aria-invalid'); return; }
     var pk = el.getAttribute('data-pront');
     if (pk && ui.confirm && ui.confirm.tipo === 'prontidao') { ui.confirm[pk] = v; atualizarPront(); return; }
     var set = el.getAttribute('data-set');

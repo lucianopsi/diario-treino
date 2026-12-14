@@ -261,7 +261,7 @@ textarea.input { height: auto; padding: 10px; font-size: 13px; font-weight: 500;
 .streak-mini { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 12px; background: var(--surface-2); flex: none; }
 .streak-mini b { font-family: var(--display); font-size: 30px; color: var(--accent); line-height: 1; }
 .streak-mini span { font-size: 11.5px; line-height: 1.15; color: var(--text-2); font-weight: 600; }
-.atalhos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.atalhos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .atalho { display: flex; flex-direction: column; align-items: center; gap: 6px; background: transparent; border: 0; color: var(--text-2); font-size: 13px; font-weight: 600; padding: 4px 0; min-height: 44px; }
 .atalho-ic { width: 56px; height: 56px; border-radius: 999px; display: flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--line); color: var(--accent); box-shadow: var(--shadow); }
 .atalho:active .atalho-ic { background: var(--surface-2); }
@@ -594,3 +594,12 @@ textarea.input { height: auto; padding: 10px; font-size: 13px; font-weight: 500;
 .pront-lim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .topo { color: var(--ok); font-weight: 600; }
 .topo-txt { color: var(--ok); font-weight: 700; }
+
+/* cárdio */
+.semana-dia { position: relative; }
+.semana-dia.so-cardio { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--ok); }
+.semana-dia.so-cardio .sd-letra { color: var(--ok); display: inline-flex; }
+.semana-dia .sd-cardio { position: absolute; bottom: 4px; right: 4px; color: var(--ink); display: inline-flex; }
+.pad-sm { padding: 8px 2px 0; }
+.cardio-card { gap: 6px; }
+.sess-item.cardio .mini { color: var(--ok); display: inline-flex; align-items: center; justify-content: center; }
