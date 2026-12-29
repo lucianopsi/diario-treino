@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var VERSAO_APP = '2.8';
+  var VERSAO_APP = '2.9';
   var CHAVE = 'diario-treino-v1';
   var CHAVE_COPIA = 'diario-treino-v1-copia-antes-2.0';
   var CHAVE_VINCULO = 'diario-treino-vinculo';
@@ -1405,7 +1405,8 @@
     }).join('');
     var gCargas = gaveta('cargas', 'Últimas cargas · treino ' + esc(prox.letra), '', '<div class="list">' + (linhasCarga || '<p class="small muted pad">Sem exercícios.</p>') + '</div>');
 
-    var gMedalhas = gaveta('medalhas', 'Medalhas', plural(MEDALHAS.filter(function (m) { return seq.melhor >= m.n; }).length, 'conquistada', 'conquistadas'), medalhasHtml(seq), true);
+    var nAtualM = MEDALHAS.filter(function (m) { return seq.atual >= m.n; }).length, nMelhorM = MEDALHAS.filter(function (m) { return seq.melhor >= m.n; }).length;
+    var gMedalhas = gaveta('medalhas', 'Medalhas', nAtualM === nMelhorM ? plural(nMelhorM, 'conquistada', 'conquistadas') : nAtualM + ' de ' + nMelhorM + ' reconquistadas', medalhasHtml(seq), true);
 
     var dd = D.ultimoBackup ? Math.floor((Date.now() - new Date(D.ultimoBackup)) / 86400000) : null;
     var lembrete = !sync.vinculado && vivos().length >= 5 && (dd === null || dd >= 14)
@@ -1416,18 +1417,38 @@
   function atalho(act, arg, ic, rot) {
     return '<button type="button" class="atalho" data-act="' + act + '" data-arg="' + arg + '"><span class="atalho-ic">' + icon(ic, 22) + '</span><span>' + rot + '</span></button>';
   }
+  /* Números que só crescem: o caminho percorrido desde o primeiro treino registrado. */
+  function desdeInicioHtml(seq) {
+    var h = vivos(); if (!h.length) return '';
+    var ini = h.reduce(function (m, x) { return x.dia < m ? x.dia : m; }, h[0].dia);
+    var dias = Math.max(0, Math.round((deKey(diaKey(new Date())) - deKey(ini)) / 864e5));
+    var min = h.reduce(function (a, x) { return a + (+x.duracao || 0); }, 0);
+    var naMeta = Object.keys(seq.okSemana).filter(function (k) { return seq.okSemana[k]; }).length;
+    var tempo = dias < 14 ? plural(dias, 'dia', 'dias') : plural(Math.floor(dias / 7), 'semana', 'semanas');
+    return '<div class="desde"><span class="eyebrow">Desde ' + esc(ddmm(ini)) + '/' + ini.slice(0, 4) + ' · ' + tempo + '</span>' +
+      '<div class="desde-nums"><div><b>' + h.length + '</b><span>treinos</span></div><div><b>' + Math.round(min / 60) + '</b><span>horas de treino</span></div><div><b>' + naMeta + '</b><span>' + (naMeta === 1 ? 'semana na meta' : 'semanas na meta') + '</span></div></div></div>';
+  }
   function medalhasHtml(seq) {
-    return medalhasHtml0(seq) + (seq.cheiaN <= 7 ? '<p class="small muted">Semanas cheias (' + seq.cheiaN + ' ou mais treinos): <b>' + seq.cheias + '</b> no total.</p>' : '');
+    return desdeInicioHtml(seq) + medalhasHtml0(seq) + (seq.cheiaN <= 7 ? '<p class="small muted">Semanas cheias (' + seq.cheiaN + ' ou mais treinos): <b>' + seq.cheias + '</b> no total.</p>' : '');
   }
   function medalhasHtml0(seq) {
     var m = MEDALHAS.map(function (md) {
-      var on = seq.melhor >= md.n;
-      return '<div class="medal' + (on ? ' on' : '') + '" role="listitem" aria-label="' + md.nome + ': ' + plural(md.n, 'semana seguida', 'semanas seguidas') + ', ' + (on ? 'conquistada' : 'bloqueada') + '"><div class="disc" aria-hidden="true">' + md.n + '</div><span class="nm" aria-hidden="true">' + md.nome + '</span></div>';
+      // cheia: alcançada na sequência atual; contorno: alcançada antes e ainda não reconquistada
+      var on = seq.atual >= md.n, antes = !on && seq.melhor >= md.n;
+      return '<div class="medal' + (on ? ' on' : antes ? ' antes' : '') + '" role="listitem" aria-label="' + md.nome + ': ' + plural(md.n, 'semana seguida', 'semanas seguidas') + ', ' + (on ? 'conquistada na sequência atual' : antes ? 'conquistada antes, ainda não reconquistada' : 'bloqueada') + '"><div class="disc" aria-hidden="true">' + md.n + '</div><span class="nm" aria-hidden="true">' + md.nome + '</span></div>';
     }).join('');
-    var prox = MEDALHAS.find(function (md) { return seq.melhor < md.n; });
-    var txt = prox ? 'Faltam ' + plural(prox.n - seq.atual, 'semana', 'semanas') + ' com a meta para "' + prox.nome + '"' : 'Todas as medalhas conquistadas.';
-    var pct = prox ? Math.round(Math.min(1, seq.atual / prox.n) * 100) : 100;
-    return '<div class="medals" role="list">' + m + '</div><div class="prox-medalha"><strong>' + esc(txt) + '</strong><div class="progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div><span class="small muted">Cada semana (segunda a domingo) com ' + (D.metaSemanal || 5) + ' ou mais dias treinados conta. Uma semana abaixo da meta zera a sequência; as medalhas já conquistadas ficam.</span></div>';
+    var txt, pct, recorde = '';
+    if (seq.atual < seq.melhor) {
+      // depois de uma quebra, o alvo mais próximo é voltar ao recorde
+      txt = 'Faltam ' + plural(seq.melhor - seq.atual, 'semana', 'semanas') + ' com a meta para igualar o recorde';
+      pct = Math.round(seq.atual / seq.melhor * 100);
+    } else {
+      var prox = MEDALHAS.find(function (md) { return seq.atual < md.n; });
+      txt = prox ? 'Faltam ' + plural(prox.n - seq.atual, 'semana', 'semanas') + ' com a meta para "' + prox.nome + '"' : 'Todas as medalhas conquistadas.';
+      pct = prox ? Math.round(Math.min(1, seq.atual / prox.n) * 100) : 100;
+    }
+    if (seq.melhor) recorde = '<span class="small">Sequência atual: <b>' + plural(seq.atual, 'semana', 'semanas') + '</b> · Recorde: <b>' + plural(seq.melhor, 'semana', 'semanas') + '</b></span>';
+    return '<div class="medals" role="list">' + m + '</div><div class="prox-medalha">' + recorde + '<strong>' + esc(txt) + '</strong><div class="progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div><span class="small muted">Cada semana (segunda a domingo) com ' + (D.metaSemanal || 5) + ' ou mais dias treinados conta. Uma semana abaixo da meta zera a sequência. Medalhas cheias são da sequência atual; as de contorno você já conquistou antes e voltam a encher quando a sequência chegar lá.</span></div>';
   }
 
   /* --- Treinar --- */

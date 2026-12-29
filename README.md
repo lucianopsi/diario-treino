@@ -29,6 +29,8 @@ No editor, o campo de repetições aceita faixa (por exemplo `8-12`). Quando voc
 
 ## Meta, semana cheia e cárdio
 
+- Em Medalhas, o quadro **Desde o início** mostra números que só crescem: treinos, horas de treino e semanas na meta (no total, não seguidas). As medalhas cheias são da sequência atual; as de contorno já foram conquistadas antes e voltam a encher quando a sequência chega lá. Depois de uma quebra, o próximo alvo passa a ser igualar o recorde.
+
 - A meta semanal (Ajustes) conta dias de musculação de segunda a domingo e define a sequência e as medalhas. Uma semana com um treino a mais que a meta é uma **semana cheia**, contada à parte em Início › Treinos da semana e em Medalhas.
 - **Cárdio** se registra em Início › Cárdio (hoje ou ontem: atividade, minutos, distância opcional e intensidade) ou, durante o treino, em "Adicionar cárdio pós-treino". Num dia vermelho, "Descansar e registrar uma caminhada" abre o mesmo registro.
 - O cárdio fica no Histórico e no total de minutos da semana, mas não conta na meta de musculação nem entra em rodízio, cargas ou relatórios. Na nuvem ele fica junto dos treinos (`sessions`, com `tipo: "cardio"`).
